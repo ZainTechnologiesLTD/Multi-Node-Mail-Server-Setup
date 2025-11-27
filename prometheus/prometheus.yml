@@ -1,0 +1,106 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: 'carbonio-cluster'
+    domain: 'mail.zangomediclinic.com'
+    environment: 'production'
+
+# Alertmanager configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - localhost:9093
+
+# Load rules once and periodically evaluate them
+rule_files:
+  - '/etc/prometheus/alert_rules.yml'
+
+scrape_configs:
+  # Core Node - Mail-Core (Node 1)
+  - job_name: 'mail-core'
+    static_configs:
+      - targets: ['192.168.128.193:9090', '192.168.128.193:9100']
+        labels:
+          node_type: 'core'
+          node_name: 'mail-core'
+          components: 'mesh,directory,postgres,monitoring'
+    scrape_interval: 10s
+
+  # MTA Node - Mail-MTA (Node 2)
+  - job_name: 'mail-mta'
+    static_configs:
+      - targets: ['192.168.128.194:9091', '192.168.128.194:9100']
+        labels:
+          node_type: 'mta'
+          node_name: 'mail-mta'
+          components: 'postfix,clamav,spamassassin'
+    scrape_interval: 10s
+
+  # Proxy Node - Mail-Proxy (Node 3)
+  - job_name: 'mail-proxy'
+    static_configs:
+      - targets: ['192.168.128.195:9092', '192.168.128.195:9100']
+        labels:
+          node_type: 'proxy'
+          node_name: 'mail-proxy'
+          components: 'nginx,reverse-proxy'
+    scrape_interval: 10s
+
+  # Mailstore Node - Mail-Mailstore (Node 4)
+  - job_name: 'mail-mailstore'
+    static_configs:
+      - targets: ['192.168.128.196:9093', '192.168.128.196:9100']
+        labels:
+          node_type: 'mailstore'
+          node_name: 'mail-mailstore'
+          components: 'mailstore,provisioning,tasks'
+    scrape_interval: 10s
+
+  # Collaboration Node - Mail-Collab (Node 5)
+  - job_name: 'mail-collab'
+    static_configs:
+      - targets: ['192.168.128.197:9094', '192.168.128.197:9100']
+        labels:
+          node_type: 'collaboration'
+          node_name: 'mail-collab'
+          components: 'files,chats,workstream'
+    scrape_interval: 10s
+
+  # Documents Node - Mail-Docs (Node 6)
+  - job_name: 'mail-docs'
+    static_configs:
+      - targets: ['192.168.128.198:9095', '192.168.128.198:9100']
+        labels:
+          node_type: 'documents'
+          node_name: 'mail-docs'
+          components: 'docs,editor,preview'
+    scrape_interval: 10s
+
+  # Video Node - Mail-Video (Node 7)
+  - job_name: 'mail-video'
+    static_configs:
+      - targets: ['192.168.128.199:9096', '192.168.128.199:9100']
+        labels:
+          node_type: 'video'
+          node_name: 'mail-video'
+          components: 'video-server,recording'
+    scrape_interval: 10s
+
+  # Node Exporter
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['192.168.128.102:9100']
+        labels:
+          node_type: 'exporter'
+          node_name: 'node-exporter'
+    scrape_interval: 10s
+
+  # Prometheus Self-Monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          node_type: 'monitoring'
+    scrape_interval: 10s

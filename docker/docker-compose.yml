@@ -1,0 +1,495 @@
+version: '3.8'
+
+services:
+  # Node 1: Core (Mesh & Directory, Database, Monitoring, Syslog)
+  mail-core:
+    image: ubuntu:24.04
+    container_name: mail-core
+    hostname: mail-core
+    domainname: zangomediclinic.com
+    privileged: true
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+      - SYS_PTRACE
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv6.conf.all.disable_ipv6=0
+    volumes:
+      - node1-data:/var/lib/carbonio
+      - node1-postgres:/var/lib/postgresql
+      - node1-ldap:/var/lib/ldap
+      - node1-mongodb:/var/lib/mongodb
+      - node1-logs:/var/log/carbonio
+      - node1-syslog:/var/log/syslog
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - ./scripts/setup-node.sh:/tmp/setup-node.sh:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.10
+    ports:
+      - "10022:22"
+      - "10389:389"
+      - "10636:636"
+      - "10080:80"
+      - "10443:443"
+      - "10514:514/udp"
+      - "19090:9090"
+      - "19100:9100"
+    environment:
+      - CARBONIO_NODE_TYPE=core
+      - CARBONIO_VERSION=25.9.0
+      - POSTGRES_VERSION=13
+      - LDAP_DOMAIN=carbonio.local
+      - DOMAIN=carbonio.local
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        apt-get update && apt-get install -y openssh-server systemd systemd-sysv
+        mkdir -p /run/sshd
+        sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+        sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
+        echo 'root:carbonio' | chpasswd
+        /usr/sbin/sshd -D
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "systemctl", "is-active", "ssh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Node 2: MTA (Mail Transfer Agent, AV/AS)
+  carbonio-node2:
+    image: ubuntu:24.04
+    container_name: carbonio-node2
+    hostname: carbonio-node2.local
+    domainname: carbonio.local
+    privileged: true
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+    sysctls:
+      - net.ipv4.ip_forward=1
+    volumes:
+      - node2-data:/var/lib/carbonio
+      - node2-queue:/var/spool/postfix
+      - node2-logs:/var/log/carbonio
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - ./scripts/setup-node.sh:/tmp/setup-node.sh:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.20
+    ports:
+      - "20022:22"
+      - "20025:25"
+      - "20110:110"
+      - "20143:143"
+      - "20465:465"
+      - "20587:587"
+      - "20993:993"
+      - "20995:995"
+      - "29100:9100"
+    environment:
+      - CARBONIO_NODE_TYPE=mta
+      - CARBONIO_VERSION=25.9.0
+      - DOMAIN=carbonio.local
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        apt-get update && apt-get install -y openssh-server systemd
+        mkdir -p /run/sshd
+        sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+        echo 'root:carbonio' | chpasswd
+        /usr/sbin/sshd -D
+    restart: unless-stopped
+    depends_on:
+      - carbonio-node1
+    healthcheck:
+      test: ["CMD", "ssh", "-o", "ConnectTimeout=5", "carbonio-node1", "exit"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Node 3: Proxy (Reverse Proxy, Load Balancer, Webmail)
+  carbonio-node3:
+    image: ubuntu:24.04
+    container_name: carbonio-node3
+    hostname: carbonio-node3.local
+    domainname: carbonio.local
+    privileged: true
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+    volumes:
+      - mail-proxy-data:/var/lib/carbonio
+      - mail-proxy-cache:/var/cache/carbonio
+      - mail-proxy-logs:/var/log/carbonio
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - ./scripts/setup-node.sh:/tmp/setup-node.sh:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.30
+    ports:
+      - "30022:22"
+      - "30080:80"
+      - "30443:443"
+      - "39100:9100"
+    environment:
+      - CARBONIO_NODE_TYPE=proxy
+      - CARBONIO_VERSION=25.9.0
+      - DOMAIN=carbonio.local
+      - WEBMAIL_HOSTNAME=mail.carbonio.local
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        apt-get update && apt-get install -y openssh-server systemd
+        mkdir -p /run/sshd
+        sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+        echo 'root:carbonio' | chpasswd
+        /usr/sbin/sshd -D
+    restart: unless-stopped
+    depends_on:
+      - carbonio-node1
+    healthcheck:
+      test: ["CMD", "ssh", "-o", "ConnectTimeout=5", "carbonio-node1", "exit"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Node 4: Mailstore & Provisioning & Tasks
+  carbonio-node4:
+    image: ubuntu:24.04
+    container_name: carbonio-node4
+    hostname: carbonio-node4.local
+    domainname: carbonio.local
+    privileged: true
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+    volumes:
+      - node4-data:/var/lib/carbonio
+      - node4-mailstore:/opt/carbonio/mailstore
+      - node4-index:/opt/carbonio/index
+      - node4-logs:/var/log/carbonio
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - ./scripts/setup-node.sh:/tmp/setup-node.sh:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.40
+    ports:
+      - "40022:22"
+      - "40110:110"
+      - "40143:143"
+      - "40993:993"
+      - "40995:995"
+      - "49100:9100"
+    environment:
+      - CARBONIO_NODE_TYPE=mailstore
+      - CARBONIO_VERSION=25.9.0
+      - DOMAIN=carbonio.local
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        apt-get update && apt-get install -y openssh-server systemd
+        mkdir -p /run/sshd
+        sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+        echo 'root:carbonio' | chpasswd
+        /usr/sbin/sshd -D
+    restart: unless-stopped
+    depends_on:
+      - carbonio-node1
+    healthcheck:
+      test: ["CMD", "ssh", "-o", "ConnectTimeout=5", "carbonio-node1", "exit"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Node 5: Collaboration (Files, Chats, WorkStream)
+  carbonio-node5:
+    image: ubuntu:24.04
+    container_name: carbonio-node5
+    hostname: carbonio-node5.local
+    domainname: carbonio.local
+    privileged: true
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+    volumes:
+      - node5-data:/var/lib/carbonio
+      - node5-files:/opt/carbonio/files
+      - node5-chats:/opt/carbonio/chats
+      - node5-logs:/var/log/carbonio
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - ./scripts/setup-node.sh:/tmp/setup-node.sh:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.50
+    ports:
+      - "50022:22"
+      - "50443:443"
+      - "59100:9100"
+    environment:
+      - CARBONIO_NODE_TYPE=collab
+      - CARBONIO_VERSION=25.9.0
+      - DOMAIN=carbonio.local
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        apt-get update && apt-get install -y openssh-server systemd
+        mkdir -p /run/sshd
+        sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+        echo 'root:carbonio' | chpasswd
+        /usr/sbin/sshd -D
+    restart: unless-stopped
+    depends_on:
+      - carbonio-node1
+    healthcheck:
+      test: ["CMD", "ssh", "-o", "ConnectTimeout=5", "carbonio-node1", "exit"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Node 6: Documents (Docs, Editor, Preview)
+  carbonio-node6:
+    image: ubuntu:24.04
+    container_name: carbonio-node6
+    hostname: carbonio-node6.local
+    domainname: carbonio.local
+    privileged: true
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+    volumes:
+      - node6-data:/var/lib/carbonio
+      - node6-docs:/opt/carbonio/docs
+      - node6-preview:/opt/carbonio/preview
+      - node6-logs:/var/log/carbonio
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - ./scripts/setup-node.sh:/tmp/setup-node.sh:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.60
+    ports:
+      - "60022:22"
+      - "60443:443"
+      - "69100:9100"
+    environment:
+      - CARBONIO_NODE_TYPE=docs
+      - CARBONIO_VERSION=25.9.0
+      - DOMAIN=carbonio.local
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        apt-get update && apt-get install -y openssh-server systemd
+        mkdir -p /run/sshd
+        sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+        echo 'root:carbonio' | chpasswd
+        /usr/sbin/sshd -D
+    restart: unless-stopped
+    depends_on:
+      - carbonio-node1
+    healthcheck:
+      test: ["CMD", "ssh", "-o", "ConnectTimeout=5", "carbonio-node1", "exit"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Node 7: Video (Video Server, Video Recording)
+  carbonio-node7:
+    image: ubuntu:24.04
+    container_name: carbonio-node7
+    hostname: carbonio-node7.local
+    domainname: carbonio.local
+    privileged: true
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+    volumes:
+      - node7-data:/var/lib/carbonio
+      - node7-video:/opt/carbonio/video
+      - node7-recordings:/opt/carbonio/recordings
+      - node7-logs:/var/log/carbonio
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - ./scripts/setup-node.sh:/tmp/setup-node.sh:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.70
+    ports:
+      - "70022:22"
+      - "70443:443"
+      - "70888:8888"
+      - "79100:9100"
+    environment:
+      - CARBONIO_NODE_TYPE=video
+      - CARBONIO_VERSION=25.9.0
+      - DOMAIN=carbonio.local
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        apt-get update && apt-get install -y openssh-server systemd
+        mkdir -p /run/sshd
+        sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+        echo 'root:carbonio' | chpasswd
+        /usr/sbin/sshd -D
+    restart: unless-stopped
+    depends_on:
+      - carbonio-node1
+    healthcheck:
+      test: ["CMD", "ssh", "-o", "ConnectTimeout=5", "carbonio-node1", "exit"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Monitoring Stack
+  carbonio-prometheus:
+    image: prom/prometheus:latest
+    container_name: carbonio-prometheus
+    hostname: carbonio-prometheus.local
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts/carbonio-alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.100
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  carbonio-grafana:
+    image: grafana/grafana:latest
+    container_name: carbonio-grafana
+    hostname: carbonio-grafana.local
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./prometheus/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./prometheus/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.101
+    ports:
+      - "3000:3000"
+    depends_on:
+      - carbonio-prometheus
+    restart: unless-stopped
+
+  # Node Exporter for Prometheus metrics
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: carbonio-node-exporter
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    networks:
+      carbonio_network:
+        ipv4_address: 172.20.0.102
+    ports:
+      - "9100:9100"
+    restart: unless-stopped
+
+networks:
+  carbonio_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1
+
+volumes:
+  # Node 1 (Core) volumes
+  mail-core-data:
+    driver: local
+  mail-core-postgres:
+    driver: local
+  mail-core-ldap:
+    driver: local
+  mail-core-mongodb:
+    driver: local
+  mail-core-logs:
+    driver: local
+  mail-core-syslog:
+    driver: local
+
+  # Node 2 (MTA) volumes
+  mail-mta-data:
+    driver: local
+  mail-mta-queue:
+    driver: local
+  mail-mta-logs:
+    driver: local
+
+  # Node 3 (Proxy) volumes
+  mail-proxy-data:
+    driver: local
+  mail-proxy-cache:
+    driver: local
+  mail-proxy-logs:
+    driver: local
+
+  # Node 4 (Mailstore) volumes
+  mail-mailstore-data:
+    driver: local
+  mail-mailstore-store:
+    driver: local
+  mail-mailstore-index:
+    driver: local
+  mail-mailstore-logs:
+    driver: local
+
+  # Node 5 (Collab) volumes
+  mail-collab-data:
+    driver: local
+  mail-collab-files:
+    driver: local
+  mail-collab-chats:
+    driver: local
+  mail-collab-logs:
+    driver: local
+
+  # Node 6 (Docs) volumes
+  mail-docs-data:
+    driver: local
+  mail-docs-docs:
+    driver: local
+  mail-docs-preview:
+    driver: local
+  mail-docs-logs:
+    driver: local
+
+  # Node 7 (Video) volumes
+  mail-video-data:
+    driver: local
+  mail-video-video:
+    driver: local
+  mail-video-recordings:
+    driver: local
+  mail-video-logs:
+    driver: local
+
+  # Monitoring volumes
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local

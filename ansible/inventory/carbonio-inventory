@@ -1,0 +1,61 @@
+# Carbonio Full Standard - 7 Node Deployment
+# Ansible Inventory File
+# Domain: mail.zangomediclinic.com
+# Local IP: 192.168.128.193 (host)
+# Public IP: 154.66.107.61
+
+[all:vars]
+ansible_user=root
+carbonio_version=25.9.0
+domain=zangomediclinic.com
+mail_domain=mail.zangomediclinic.com
+public_ip=154.66.107.61
+local_ip=192.168.128.193
+postgres_version=18
+os_version=24.04
+
+[postgresServers]
+mail-core ansible_host=192.168.128.193 ansible_port=22
+
+[masterDirectoryServers]
+mail-core ansible_host=192.168.128.193
+
+[serviceDiscoverServers]
+mail-core ansible_host=192.168.128.193
+
+[mtaServers]
+mail-mta ansible_host=192.168.128.194 ansible_port=22
+
+[proxyServers]
+mail-proxy ansible_host=192.168.128.195 ansible_port=22 webmailHostname=mail.zangomediclinic.com
+
+[applicationServers]
+mail-mailstore ansible_host=192.168.128.196 ansible_port=22
+
+[taskServers]
+mail-mailstore ansible_host=192.168.128.196
+
+[filesServers]
+mail-collab ansible_host=192.168.128.197 ansible_port=22
+
+[workStreamServers]
+mail-collab ansible_host=192.168.128.197
+
+[docsServers]
+mail-docs ansible_host=192.168.128.198 ansible_port=22
+
+[previewServers]
+mail-docs ansible_host=192.168.128.198
+
+[videoServers]
+mail-video ansible_host=192.168.128.199 ansible_port=22 public_ip_address=154.66.107.61
+
+[prometheusServers]
+mail-core ansible_host=192.168.128.193
+
+[syslogServer]
+mail-core ansible_host=192.168.128.193
+
+[dbsConnectorServers]
+
+[replicaDirectoryServers]

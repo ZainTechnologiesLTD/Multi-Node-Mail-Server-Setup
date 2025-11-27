@@ -1,0 +1,123 @@
+groups:
+  - name: carbonio_alerts
+    interval: 30s
+    rules:
+      # CPU Alerts
+      - alert: HighCPUUsage
+        expr: |
+          (100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)) > 80
+        for: 5m
+        labels:
+          severity: warning
+          component: system
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | humanize }}% on node {{ $labels.node_name }}"
+
+      # Memory Alerts
+      - alert: HighMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          component: system
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value | humanize }}% on node {{ $labels.node_name }}"
+
+      # Disk Alerts
+      - alert: HighDiskUsage
+        expr: |
+          (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          component: filesystem
+        annotations:
+          summary: "High disk usage on {{ $labels.instance }}"
+          description: "Disk usage is {{ $value | humanize }}% on {{ $labels.device }}"
+
+      # PostgreSQL Alerts
+      - alert: PostgreSQLHighConnections
+        expr: |
+          node_postgresql_connections > 180
+        for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "PostgreSQL high connections on {{ $labels.instance }}"
+          description: "PostgreSQL connection count is {{ $value }} (threshold: 200)"
+
+      # Node Down Alert
+      - alert: NodeDown
+        expr: |
+          up{job=~"mail-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: node
+        annotations:
+          summary: "Node {{ $labels.node_name }} is down"
+          description: "Node {{ $labels.node_name }} ({{ $labels.instance }}) has been unreachable for more than 2 minutes"
+
+      # Disk Space Alert - Critical
+      - alert: CriticalDiskSpace
+        expr: |
+          (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          component: filesystem
+        annotations:
+          summary: "Critical disk space on {{ $labels.instance }}"
+          description: "Only {{ $value | humanize }}% disk space remaining on {{ $labels.device }}"
+
+      # Carbonio Service Alerts
+      - alert: CarbonioServiceDown
+        expr: |
+          up{job=~"mail-.*"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: carbonio
+        annotations:
+          summary: "Carbonio service down on {{ $labels.node_name }}"
+          description: "Carbonio service on {{ $labels.node_name }} is not responding"
+
+      # High Load Alert
+      - alert: HighSystemLoad
+        expr: |
+          node_load15 > on(instance) count(node_cpu_seconds_total{mode="system"}) by (instance)
+        for: 10m
+        labels:
+          severity: warning
+          component: system
+        annotations:
+          summary: "High system load on {{ $labels.instance }}"
+          description: "System load is {{ $value }} on node {{ $labels.node_name }}"
+
+      # Network Interface Down
+      - alert: NetworkInterfaceDown
+        expr: |
+          node_network_up{device!~"lo"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          component: network
+        annotations:
+          summary: "Network interface down on {{ $labels.instance }}"
+          description: "Network interface {{ $labels.device }} is down on {{ $labels.node_name }}"
+
+      # Temperature Alert
+      - alert: HighCPUTemperature
+        expr: |
+          node_hwmon_temp_celsius > 80
+        for: 5m
+        labels:
+          severity: warning
+          component: hardware
+        annotations:
+          summary: "High CPU temperature on {{ $labels.instance }}"
+          description: "CPU temperature is {{ $value }}°C on node {{ $labels.node_name }}"

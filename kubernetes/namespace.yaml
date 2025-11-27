@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: carbonio
+  labels:
+    name: carbonio
+    environment: production
+    version: "25.9.0"
+  annotations:
+    description: "Carbonio CE 25.9.0 Full Standard Deployment"
+    domain: "mail.zangomediclinic.com"
+    public-ip: "154.66.107.61"
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: carbonio-quota
+  namespace: carbonio
+spec:
+  hard:
+    requests.cpu: "14"
+    requests.memory: "16Gi"
+    limits.cpu: "20"
+    limits.memory: "20Gi"
+    pods: "100"
+    persistentvolumeclaims: "20"
+
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: carbonio-limits
+  namespace: carbonio
+spec:
+  limits:
+    - type: Container
+      max:
+        memory: "4Gi"
+        cpu: "2"
+      min:
+        memory: "256Mi"
+        cpu: "100m"
+      default:
+        memory: "2Gi"
+        cpu: "1"
+      defaultRequest:
+        memory: "512Mi"
+        cpu: "250m"
+    - type: Pod
+      max:
+        memory: "8Gi"
+        cpu: "4"
+      min:
+        memory: "256Mi"
+        cpu: "100m"
+
+---
+apiVersion: v1
+kind: NetworkPolicy
+metadata:
+  name: carbonio-network-policy
+  namespace: carbonio
+spec:
+  podSelector:
+    matchLabels: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: carbonio
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 389
+        - protocol: TCP
+          port: 636
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 25
+        - protocol: TCP
+          port: 110
+        - protocol: TCP
+          port: 143
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: carbonio
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 53
+        - protocol: UDP
+          port: 53
